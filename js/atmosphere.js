@@ -27,6 +27,8 @@
     }
     return best;
   };
+  /* string lights run from the day after Thanksgiving through December 26; ?lights=1 forces them on for a preview */
+  const lightsOn = d => { try { if (/[?&]lights=1/.test(location.search)) return true; } catch (e) {} const y = d.getFullYear(), t = new Date(y, d.getMonth(), d.getDate()).getTime(); const th = nth(y, 10, 4, 4).getTime(); return t > th && t <= new Date(y, 11, 26).getTime(); };
   const season = d => ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'][d.getMonth()];
   const phaseFor = (h, isDay) => {
     if (isDay === 0) return 'night';
@@ -46,14 +48,14 @@
     apply() {
       const s = this.s, o = s.override || {};
       const b = document.body;
-      b.dataset.phase = o.phase || s.phase; b.dataset.cond = o.cond || s.cond; b.dataset.season = s.season;
+      b.dataset.phase = o.phase || s.phase; b.dataset.cond = o.cond || s.cond; b.dataset.season = s.season; b.classList.toggle('xmas', !!s.lights);
       b.style.setProperty('--holiday', s.holiday ? s.holiday.accent : 'var(--copper)');
       this.listeners.forEach(f => f());
       particles.sync();
     },
     view() { const s = this.s, o = s.override || {}; return { phase: o.phase || s.phase, cond: o.cond || s.cond, label: LABEL[o.cond || s.cond], temp: s.temp, place: s.place, live: s.live && !s.override, holiday: s.holiday, season: s.season }; },
     setOverride(o) { this.s.override = o; this.apply(); },
-    tick() { const d = new Date(); this.s.phase = phaseFor(d.getHours() + d.getMinutes() / 60, this.s.isDay); this.s.holiday = holidayFor(d); this.s.season = season(d); this.apply(); },
+    tick() { const d = new Date(); this.s.phase = phaseFor(d.getHours() + d.getMinutes() / 60, this.s.isDay); this.s.holiday = holidayFor(d); this.s.season = season(d); this.s.lights = lightsOn(d); this.apply(); },
     async weather(lat, lon, place) {
       try {
         const u = `${APN.cfg.WEATHER_URL}?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit`;
