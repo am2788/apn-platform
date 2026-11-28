@@ -105,12 +105,27 @@
         ['Surgical Sterile', 'Operating suites and cleanrooms.']],
       services: [] }
   ];
+  /* Phase 2 and 3: built, shown greyed out until the supplier and licensed-partner relationships are in place */
+  APN.SECTORS.push(
+    { id: 'repair', name: 'Cosmetic Repairs & STR Damage', short: 'Repairs', img: 'res2.jpg', basis: 'building', soon: true,
+      blurb: 'Drywall patches, painting, interior doors, smart locks and fixture swaps, plus same-day damage turnarounds for short-term rentals. Owners buy materials directly from supplier pro accounts.',
+      tiers: [['Touch-up', 'Small patches and paint.'], ['Room Refresh', 'Full-room cosmetic work.'], ['Whole-Unit Turn', 'Punch-list turnover for the whole unit.']], services: [] },
+    { id: 'fence', name: 'Fencing', short: 'Fencing', img: 'land2.jpg', basis: 'land', soon: true,
+      blurb: 'Fence installation priced by the linear foot. A utility locate ticket is required before any digging. Owners buy materials directly from the supplier.',
+      tiers: [['Repair', 'Posts, panels and gates.'], ['Standard Install', 'New fence on a marked line.'], ['Full Perimeter', 'Whole-property fencing.']], services: [] },
+    { id: 'trades', name: 'Licensed Trades Network', short: 'Trades', img: 'com3.jpg', basis: 'building', soon: true,
+      blurb: 'Plumbing, HVAC and electrical from independently licensed Kentucky companies, booked from one dashboard. Each partner pulls its own permits and carries its own insurance.',
+      tiers: [['Service Call', 'Diagnosis and minor repair.'], ['Repair', 'Parts replacement and fixes.'], ['Install', 'New equipment and systems.']], services: [] }
+  );
+  /* Dispatch rules: a claimed job must be started within releaseMin of its start time, with one short grace per job. */
+  APN.DISPATCH = { releaseMin: 90, graceMin: 15, strikeLimit: 3, strikeDays: 30, weatherMaxBumps: 2, weatherSectors: ['land', 'wash', 'gutter'] };
   APN.sector = id => APN.SECTORS.find(s => s.id === id);
 
   /* Ten-photo verification: five points, before and after. */
   APN.PHOTO_POINTS = ['Pre-site arrival', 'Structural / entry', 'Work area', 'Detail close-up', 'Post-site & lock-up'];
   APN.VETTING = [
     ['identity', 'Identity & W-9', 'Government ID and taxpayer form for 1099 payments.'],
+    ['license', 'Business license & state permits', 'Your business license and every license or permit your state requires for the work you do. Required for every field.'],
     ['issa', 'ISSA CIMS certification', 'Verified ISSA CIMS certification in good standing.'],
     ['insurance', 'General liability insurance', 'Active certificate of insurance naming your business.'],
     ['bond', 'Liability bond certificate', 'Active bond certificate naming your business.'],
@@ -118,7 +133,7 @@
     ['landscape', 'Landscaping certification', 'Your landscape professional credential, such as a certified landscape technician certification or a state landscape contractor license where your state requires one.'],
     ['applicator', 'Pesticide and fertilizer applicator license', 'Your state commercial applicator license. Needed for any chemical or fertilizer application on landscaping jobs.']];
   /* Everyone must clear the base gate. Some sectors also need trade credentials. */
-  APN.GATE = ['identity', 'issa', 'insurance', 'bond', 'background'];
+  APN.GATE = ['identity', 'license', 'issa', 'insurance', 'bond', 'background'];
   APN.TRADE_GATE = { land: ['landscape', 'applicator'] };
   APN.vetName = k => (APN.VETTING.find(v => v[0] === k) || [k, k])[1];
 
@@ -181,7 +196,7 @@
         T({ sector: 'land', tier: 1, address: '9 Orchard Ln, Westerville, OH', area: 5200, service: 2340, total: 2340, window: 'Tomorrow 8:00 AM', created: now - 1.2 * h, services: ['Core aeration and fertilization', 'Shrub and hedge pruning'] }),
         T({ sector: 'com', tier: 0, address: '2200 Harper Rd, Dublin, OH', area: 12400, service: 1240, total: 1340, afterHours: true, window: 'Tonight 9:00 PM', created: now - 3 * h, services: ['Office and common-area janitorial', 'Restroom sanitation'], propId: 'P-2', mine: true }),
         T({ sector: 'res', tier: 1, address: '56 Birch Ct, Gahanna, OH', area: 2300, service: 1035, total: 1035, window: 'Yesterday', created: now - 26 * h, status: 'review', claimedBy: 'Field Partner 204', services: ['Whole-home clean', 'Carpet steam extraction'], photos: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i, true])) })],
-      contractor: { name: 'Field Partner', reviews: 31, vetting: { identity: 'verified', issa: 'missing', insurance: 'missing', bond: 'missing', background: 'submitted', landscape: 'missing', applicator: 'missing' }, paid: 0 },
+      contractor: { name: 'Field Partner', reviews: 31, vetting: { identity: 'verified', license: 'missing', issa: 'missing', insurance: 'missing', bond: 'missing', background: 'submitted', landscape: 'missing', applicator: 'missing' }, paid: 0 },
       promos: [
         { id: 'N-1', tag: 'Promotion', text: 'Bundle two sectors on one property and take up to $0.20 off per sq ft.' },
         { id: 'N-2', tag: 'News', text: 'Hospital & Clinical Environments is in preparation. W-2 team hiring opens first.' },

@@ -28,8 +28,22 @@
   APN.VETTING.forEach(v => { if (!S.contractor.vetting[v[0]]) S.contractor.vetting[v[0]] = 'missing'; });
   const cleared = () => APN.GATE.every(k => S.contractor.vetting[k] === 'verified');
   const tradeMissing = sector => (APN.TRADE_GATE[sector] || []).filter(k => S.contractor.vetting[k] !== 'verified');
-  const canClaim = x => cleared() && tradeMissing(x.sector).length === 0;
-  const claimBlock = x => !cleared() ? 'Complete vetting to claim' : 'Needs: ' + tradeMissing(x.sector).map(APN.vetName).join(', ');
+  const D = APN.DISPATCH, MIN = 60e3;
+  const lateEvents = () => (S.contractor.late || []).filter(e => Date.now() - e.ts < D.strikeDays * 864e5);
+  const paused = () => lateEvents().length >= D.strikeLimit;
+  const canClaim = x => cleared() && tradeMissing(x.sector).length === 0 && !paused();
+  const claimBlock = x => !cleared() ? 'Complete vetting to claim' : paused() ? 'Claiming paused for review' : 'Needs: ' + tradeMissing(x.sector).map(APN.vetName).join(', ');
+  /* when the work is due to start: the booked window if there is one, otherwise when the job was claimed */
+  const startFor = x => {
+    const w = String(x.window || ''), now = Date.now(), d = new Date(now), m = w.match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/i);
+    let base = null;
+    if (m) { let h = +m[1] % 12 + (/pm/i.test(m[3]) ? 12 : 0); const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, +(m[2] || 0)).getTime(); base = /^tomorrow/i.test(w) ? t + 864e5 : t; }
+    return base != null ? Math.max(base, now) : now;
+  };
+  const dueAt = x => (x.startAt || x.claimedAt) + (D.releaseMin + (x.graceUsed ? D.graceMin : 0)) * MIN;
+  const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const leftTxt = ms => { const m = Math.max(0, Math.round(ms / MIN)); return m < 120 ? m + ' minutes left' : Math.round(m / 60) + ' hours left'; };
+  const exterior = x => D.weatherSectors.includes(x.sector);
   const ME = 'me';
   const ACTIVE_JOB = ['claimed', 'onsite'];
 
@@ -110,7 +124,7 @@
         <p>Our goal is a single network where an owner can price any property in a minute, where the same trusted technician returns for recurring work, and where no one is paid on a promise or left unpaid for finished work.</p>
         <p class="muted">Field partners start at ${APN.PAYOUT.base}% of the service total and earn up to ${APN.PAYOUT.cap}% through five-star reviews, with a ${money(APN.FEES.transit)} transit stipend on every job.</p></div>
       <div class="card"><h3>For contractors</h3><p class="small muted">Independent 1099 partners complete vetting once, then claim live dispatch tickets in their area.</p>
-        <table><tr><td>Vetting</td><td>ISSA CIMS certification, liability insurance and bond, background check, W-9. Landscaping work also needs a landscaping certification and an applicator license.</td></tr><tr><td>Split</td><td>${APN.PAYOUT.base}% rising ${APN.PAYOUT.step}% per ${APN.PAYOUT.every} five-star reviews, capped at ${APN.PAYOUT.cap}%</td></tr><tr><td>After the cap</td><td>${money(APN.PAYOUT.bonus)} bonus per further ${APN.PAYOUT.every} five-star reviews</td></tr><tr><td>After-hours</td><td>100% of the ${money(APN.FEES.afterHours)} fee</td></tr></table>
+        <table><tr><td>Vetting</td><td>Business license and state permits, ISSA CIMS certification, liability insurance and bond, background check, W-9. Landscaping work also needs a landscaping certification and an applicator license.</td></tr><tr><td>Split</td><td>${APN.PAYOUT.base}% rising ${APN.PAYOUT.step}% per ${APN.PAYOUT.every} five-star reviews, capped at ${APN.PAYOUT.cap}%</td></tr><tr><td>After the cap</td><td>${money(APN.PAYOUT.bonus)} bonus per further ${APN.PAYOUT.every} five-star reviews</td></tr><tr><td>After-hours</td><td>100% of the ${money(APN.FEES.afterHours)} fee</td></tr></table>
         <p style="margin:14px 0 0"><a class="btn" href="#login" data-act="joinContractor">${t('join')}</a></p></div></div></section>`;
   }
 
@@ -271,7 +285,8 @@
     const tracking = mine.filter(x => APN.track.live(x)).map(x => `<div class="card" style="margin-bottom:16px"><div class="row between"><h3 style="margin:0">${esc(APN.sector(x.sector).short)} &middot; ${x.id}</h3><b id="track-${x.id}-st" class="small">Waiting for the contractor to share a location…</b></div>
       <p class="small muted" style="margin:4px 0 10px">${esc(x.address)}. You can see your contractor only while this job is in progress. It disappears when the job is submitted.</p>
       ${cfg.GOOGLE_MAPS_KEY ? `<div id="track-${x.id}" data-track="${x.id}" data-who="customer" class="trackmap"></div>` : '<p class="small muted">Live map needs the Google Maps key.</p>'}</div>`).join('');
-    return tracking + `<div class="card"><h3>Orders</h3><div class="scroll-x"><table><tr><th>Order</th><th>Service</th><th>Status</th><th>Escrow</th><th>Photos</th><th class="r">Total</th><th></th></tr>
+    const wxNotes = mine.filter(x => x.weatherNote).map(x => `<div class="note" style="margin-bottom:12px"><b>${esc(APN.sector(x.sector).short)} at ${esc(x.address)} moved 24 hours for weather</b><div class="small muted">${esc(x.weatherNote.reason)} Your payment stays in escrow.</div></div>`).join('');
+    return wxNotes + tracking + `<div class="card"><h3>Orders</h3><div class="scroll-x"><table><tr><th>Order</th><th>Service</th><th>Status</th><th>Escrow</th><th>Photos</th><th class="r">Total</th><th></th></tr>
       ${mine.map(x => `<tr><td class="num">${x.id}<div class="small muted">${ago(x.created)}</div></td><td><b>${esc(APN.sector(x.sector).short)}</b> &middot; ${esc(tierName(x))}<div class="small muted">${esc(x.address)}</div></td><td>${pill(STATUS[x.status])}</td><td>${escrowPill(x)}</td><td class="num">${Object.keys(x.photos).length}/10</td><td class="r num">${money(x.total)}</td>
         <td class="r">${['claimed', 'onsite', 'review'].includes(x.status) ? `<button class="btn sm danger" data-act="dispute" data-id="${x.id}">Dispute</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">No orders yet.</td></tr>`}</table></div></div>
     <div class="card" style="margin-top:16px"><h3>Receipts</h3>${S.receipts.filter(r => r.mine).map(r => `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><div class="grow"><b class="num">${r.id}</b> &middot; ${esc(r.line)}<div class="small muted num">${r.iso} &middot; audit hash ${r.hash}</div></div><b class="num">${money(r.total)}</b></div>`).join('') || `<p class="muted small">Receipts appear here when escrow is released.</p>`}</div>`;
@@ -311,11 +326,33 @@
     const slots = APN.PHOTO_POINTS.flatMap((p, i) => [[i * 2, p, 'Before'], [i * 2 + 1, p, 'After']]);
     return `<button class="btn sm" data-act="closeJob">&lsaquo; All my jobs</button><div class="card" style="margin-top:12px"><div class="row between"><h3>${esc(APN.sector(job.sector).name)} &middot; ${esc(tierName(job))}</h3>${pill(STATUS[job.status])}</div>
       <p>${esc(job.address)}<br><span class="small muted">${sqft(job.area)} &middot; ${esc(job.window || '')} &middot; ${job.services.map(esc).join(', ')}</span></p>
+      ${job.status === 'claimed' ? dispatchBlock(job) : ''}
       ${editable ? navBlock(job) : ''}
       <h4>Ten-photo verification (${n}/10)</h4><div class="bar" style="margin-bottom:12px"><i style="width:${n * 10}%"></i></div>
       <div class="photos">${slots.map(([i, p, w]) => { const u = (ui.photoURL[job.id] || {})[i]; return `<label class="photo ${job.photos[i] ? 'done' : ''}" ${u ? `style="background-image:url(${u})"` : ''}><span><b>${w}</b></span><span>${esc(p)}</span><span class="small">${job.photos[i] ? 'Added' : 'Tap to add'}</span>${editable ? `<input type="file" accept="image/*" data-photo="${i}" aria-label="${w} photo: ${esc(p)}">` : ''}</label>`; }).join('')}</div>
       <div class="row" style="margin-top:14px">${job.status === 'claimed' ? `<button class="btn" data-act="onsite" data-id="${job.id}">Mark on site</button>` : ''}
       ${editable ? `<button class="btn primary" data-act="submitJob" data-id="${job.id}" ${n < 10 ? 'disabled' : ''}>${n < 10 ? `Add ${10 - n} more photo${10 - n === 1 ? '' : 's'} to submit` : 'Submit for review'}</button>` : `<span class="muted small">${job.status === 'review' ? 'Submitted. Escrow releases after review.' : ''}</span>`}</div></div>`;
+  }
+  function dispatchBlock(job) {
+    const due = dueAt(job), bumps = job.weatherBumps || 0;
+    const canWx = exterior(job) && bumps < D.weatherMaxBumps;
+    return `<div class="note" style="margin:0 0 14px"><div class="row between"><div class="grow"><b>Be on site by <span id="due-${job.id}" data-due="${due}">${clock(due)}</span></b>
+      <div class="small muted"><span id="left-${job.id}">${leftTxt(due - Date.now())}</span>. A job not started within ${D.releaseMin} minutes of its start time goes back to the board. Short-term rental hosts are counting on you.${job.graceUsed ? ' Your one extra ' + D.graceMin + ' minutes is already used.' : ''}</div></div>
+      <span class="row">${job.graceUsed ? '' : `<button class="btn sm" data-act="late" data-id="${job.id}">Running late (+${D.graceMin} min, once)</button>`}
+      ${canWx ? `<button class="btn sm" data-act="weather" data-id="${job.id}" ${ui.wxBusy ? 'disabled' : ''}>${ui.wxBusy ? 'Checking weather…' : 'Weather Reschedule (+24 Hours)'}</button>` : ''}</span></div>
+      ${canWx ? `<p class="small muted" style="margin:8px 0 0">Weather reschedule is approved only when the National Weather Service forecast or an active alert for this address shows rain, snow, high wind or other severe weather during the job. No rating penalty when approved.</p>` : ''}
+      ${job.weatherNote ? `<p class="small" style="margin:8px 0 0">Last reschedule: ${esc(job.weatherNote.reason)}</p>` : ''}</div>`;
+  }
+  /* returns jobs that were not started in time to the board */
+  function sweep() {
+    let changed = false;
+    S.tickets.forEach(x => {
+      if (x.status !== 'claimed' || x.claimedBy !== ME || !x.claimedAt || Date.now() <= dueAt(x)) return;
+      Object.assign(x, { status: 'open', escrow: 'held', claimedBy: null, claimedAt: null, startAt: null, graceUsed: false, enroute: false });
+      APN.track.stop(x); (S.contractor.late = S.contractor.late || []).push({ ts: Date.now(), type: 'release', id: x.id });
+      if (ui.job === x.id) ui.job = null; changed = true;
+    });
+    if (changed) { save(); toast('A job was not started in time and went back to the board. It counts on your reliability record.'); render(); }
   }
   function navBlock(job) {
     const url = APN.directionsUrl(job.address);
@@ -368,7 +405,7 @@
       <div class="grid g2">
       <div class="card"><h3>Escrow queue</h3>${q.map(x => `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row between"><b>${esc(APN.sector(x.sector).short)} &middot; ${x.id}</b>${escrowPill(x)}</div><div class="small muted">${esc(x.address)} &middot; ${Object.keys(x.photos).length}/10 photos &middot; ${money(x.total)}</div>
         <div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="release" data-id="${x.id}">Release payment</button>${x.status === 'review' ? `<button class="btn sm" data-act="dispute" data-id="${x.id}">Hold as disputed</button>` : `<button class="btn sm danger" data-act="refund" data-id="${x.id}">Refund customer</button>`}</div></div>`).join('') || '<p class="muted small">Nothing waiting.</p>'}</div>
-      <div class="card"><h3>Contractor vetting: ${esc(c.name)}</h3>${APN.VETTING.map(([k, n]) => { const st = c.vetting[k]; return `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span>${n}</span><span class="row">${pill(VST[st][0], VST[st][1])}${st === 'submitted' ? `<button class="btn sm primary" data-act="vet" data-k="${k}" data-v="verified">Verify</button><button class="btn sm danger" data-act="vet" data-k="${k}" data-v="rejected">Reject</button>` : ''}</span></div>`; }).join('')}</div>
+      <div class="card"><h3>Contractor vetting: ${esc(c.name)}</h3><p class="small muted" style="margin:0 0 8px">Reliability, last ${D.strikeDays} days: ${lateEvents().filter(e => e.type === 'grace').length} grace uses, ${lateEvents().filter(e => e.type === 'release').length} missed starts, ${(c.wx || []).filter(e => Date.now() - e.ts < D.strikeDays * 864e5).length} declined weather requests.${paused() ? ' <b>Claiming is paused for review.</b>' : ''}</p>${APN.VETTING.map(([k, n]) => { const st = c.vetting[k]; return `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span>${n}</span><span class="row">${pill(VST[st][0], VST[st][1])}${st === 'submitted' ? `<button class="btn sm primary" data-act="vet" data-k="${k}" data-v="verified">Verify</button><button class="btn sm danger" data-act="vet" data-k="${k}" data-v="rejected">Reject</button>` : ''}</span></div>`; }).join('')}</div>
       <div class="card"><h3>Measurements to verify</h3>${S.props.filter(x => !isV(x, 'building') || !isV(x, 'land')).map(x => `<form data-form="verify" data-id="${x.id}" style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(x.label)}</b><div class="small muted">${esc(x.address)} &middot; ${x.source === 'satellite' ? 'customer satellite trace' : 'estimate'}</div>
         <div class="row" style="margin-top:8px"><label class="grow">Building sq ft${isV(x, 'building') ? ' (automatic)' : ''}<input name="building" type="number" min="1" value="${x.building}" ${isV(x, 'building') ? 'readonly' : ''}></label><label class="grow">Land sq ft<input name="land" type="number" min="0" value="${x.land}"></label><button class="btn sm primary" style="align-self:flex-end">Verify</button></div></form>`).join('') || '<p class="muted small">Nothing waiting.</p>'}</div>
       <div class="card"><h3>Front-page banner</h3>${S.promos.map(p => `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line)"><span class="grow">${pill(p.tag)} ${esc(p.text)}</span><button class="btn sm" data-act="rmPromo" data-id="${p.id}" aria-label="Remove">&times;</button></div>`).join('')}
@@ -513,11 +550,28 @@
         S.tickets.push({ id: APN.uid('DT'), sector: c.sector, tier: c.tier, services: c.services, freq: c.freq, address: p.address, propId: p.id, area: q.area, service: q.service, total: q.total, immediate: c.immediate, afterHours: c.afterHours, window: c.immediate ? 'Immediate' : c.afterHours ? 'After hours' : 'Next available', status: 'open', escrow: 'held', photos: {}, created: Date.now(), mine: true }); }
       S.cart = []; save(); ui.cTab = 'orders'; toast('Order placed. Funds are held in escrow.'); render();
     },
-    claim(d) { const x = ticket(d.id); if (!x || x.status !== 'open' || !canClaim(x)) return; Object.assign(x, { status: 'claimed', escrow: 'transit', claimedBy: ME }); save(); ui.kTab = 'mine'; ui.job = x.id; toast('Ticket claimed'); go('contractor'); },
+    claim(d) { const x = ticket(d.id); if (!x || x.status !== 'open' || !canClaim(x)) return; Object.assign(x, { status: 'claimed', escrow: 'transit', claimedBy: ME, claimedAt: Date.now(), startAt: startFor(x), graceUsed: false }); save(); ui.kTab = 'mine'; ui.job = x.id; toast('Ticket claimed'); go('contractor'); },
     openJob(d) { ui.job = d.id; render(); }, closeJob() { ui.job = null; render(); },
     enroute(d) { const x = ticket(d.id); if (!x || !ACTIVE_JOB.includes(x.status)) return; Object.assign(x, { enroute: true, enrouteAt: Date.now(), tkey: x.tkey || APN.track.tkey() }); save(); window.open(APN.directionsUrl(x.address), '_blank', 'noopener'); render(); },
     stopShare(d) { const x = ticket(d.id); if (!x) return; x.enroute = false; save(); APN.track.stop(x); toast('Location sharing stopped'); render(); },
     onsite(d) { ticket(d.id).status = 'onsite'; save(); render(); },
+    late(d) {
+      const x = ticket(d.id); if (!x || x.status !== 'claimed' || x.graceUsed || Date.now() > dueAt(x)) return;
+      x.graceUsed = true; (S.contractor.late = S.contractor.late || []).push({ ts: Date.now(), type: 'grace', id: x.id }); save();
+      toast('Granted ' + D.graceMin + ' more minutes. This is logged on your reliability record.'); render();
+    },
+    async weather(d) {
+      const x = ticket(d.id); if (!x || x.status !== 'claimed' || !exterior(x) || (x.weatherBumps || 0) >= D.weatherMaxBumps || ui.wxBusy) return;
+      ui.wxBusy = true; render();
+      let r = null;
+      try { const res = await fetch('/api/weather', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: x.address, start: x.startAt || x.claimedAt, sector: x.sector }) }); r = await res.json(); } catch (e) { r = { approved: false, reason: 'The weather check could not be reached. Try again in a few minutes.', unavailable: true }; }
+      ui.wxBusy = false;
+      if (r.approved) {
+        x.startAt = (x.startAt || x.claimedAt) + 864e5; x.weatherBumps = (x.weatherBumps || 0) + 1; x.enroute = false; APN.track.stop(x);
+        x.weatherNote = { at: Date.now(), reason: r.reason }; save(); toast('Rescheduled 24 hours for weather. The customer has been notified.');
+      } else { if (!r.unavailable) { (S.contractor.wx = S.contractor.wx || []).push({ ts: Date.now(), id: x.id }); save(); } toast(r.reason); }
+      render();
+    },
     submitJob(d) { const x = ticket(d.id); if (Object.keys(x.photos).length < 10) return; x.status = 'review'; x.enroute = false; save(); APN.track.stop(x); toast('Submitted for review'); render(); },
     dispute(d) { const x = ticket(d.id); x.status = 'disputed'; x.escrow = 'disputed'; x.enroute = false; save(); APN.track.stop(x); toast('Marked as disputed. Funds stay held.'); render(); },
     async release(d) { const x = ticket(d.id); x.status = 'released'; x.escrow = 'released'; x.enroute = false; await receipt(x); save(); APN.track.stop(x); toast('Payment released and receipt issued'); render(); },
@@ -565,6 +619,10 @@
 
   /* demo feed: new dispatch tickets arrive while a board is open */
   const FEED = [['str', 0, '1210 Summit St, Columbus, OH', 1600], ['res', 1, '48 Elm Grove, Bexley, OH', 2400], ['land', 0, '700 Polaris Pkwy, Columbus, OH', 9800], ['com', 1, '95 Front St, Columbus, OH', 5200], ['wash', 1, '33 Hayden Run, Dublin, OH', 1900], ['gutter', 0, '82 Cherry Bottom Rd, Gahanna, OH', 2100]];
+  setInterval(() => {
+    sweep();
+    document.querySelectorAll('[id^="left-"]').forEach(el => { const id = el.id.slice(5), d = document.getElementById('due-' + id); if (d) el.textContent = leftTxt(+d.dataset.due - Date.now()); });
+  }, 20e3);
   let feedI = 0;
   setInterval(() => {
     if (!cfg.DEMO_MODE || document.hidden || !['vetting', 'contractor'].includes(route()) || ui.job) return;
@@ -580,6 +638,7 @@
   APN.i18n.set(S.lang);
   APN.i18n.listeners.push(st => { if (st === 'unavailable') toast('Translation is temporarily unavailable, so some text is shown in English.'); });
   APN.atmo.init();
+  sweep();
   render();
   window.APN_DEBUG = { ui, render, state: () => S };
 })();
