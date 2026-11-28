@@ -59,8 +59,8 @@
       <a class="brand" href="#home"><img src="${img('logo-180.png')}" alt=""><div><b>Aether Property Networks</b><span>ISSA CIMS &middot; Escrow-protected</span></div></a>
       <nav class="main" aria-label="Main">${nav}</nav>
       <div class="tools">
-        <select data-bind="lang" aria-label="Language">${Object.keys(APN.I18N).map(l => `<option ${S.lang === l ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <select data-bind="cur" aria-label="Currency">${Object.keys(APN.CUR).map(c => `<option ${S.cur === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+        <select data-bind="lang" aria-label="Language">${APN.LANGS.map(([c, n]) => `<option translate="no" value="${c}" ${S.lang === c ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <select data-bind="cur" aria-label="Currency">${Object.keys(APN.CUR).map(c => `<option translate="no" ${S.cur === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
         ${u ? `<span class="small muted">${esc(u.name)}</span><button class="btn sm" data-act="signout">${t('signout')}</button>` : `<a class="btn sm primary" href="#login">${t('signin')}</a>`}
       </div></div>`;
   }
@@ -77,7 +77,7 @@
     $('#foot').innerHTML = `<div class="wrap"><div class="row between">
       <div><b style="color:#fff">Aether Property Networks</b><br>A division of Environmental Wellness Lab Groups Inc<div class="small flinks" style="margin-top:8px"><a href="#faq">FAQ</a> &middot; <a href="#contact">Contact</a> &middot; <a href="#privacy">Privacy</a> &middot; <a href="#terms">Terms</a></div></div>
       <div><div class="small" style="margin-bottom:6px">Preview the living theme</div><div class="seg">${b('auto', 'Auto')}${b('day', 'Day')}${b('dusk', 'Dusk')}${b('night', 'Night')}${b('rain', 'Rain')}${b('snow', 'Snow')}</div></div>
-      </div>${cfg.DEMO_MODE ? `<p class="small" style="margin:14px 0 0">Demo mode: data is stored in this browser only and no payment is taken. <a href="#home" data-act="reset">Reset demo data</a></p>` : ''}</div>`;
+      </div>${S.lang !== 'en' ? `<p class="small" style="margin:14px 0 0">Automatic translation. If anything is unclear, the English version applies.</p>` : ''}${cfg.DEMO_MODE ? `<p class="small" style="margin:14px 0 0">Demo mode: data is stored in this browser only and no payment is taken. <a href="#home" data-act="reset">Reset demo data</a></p>` : ''}</div>`;
   }
 
   /* ---------- public home ---------- */
@@ -93,7 +93,7 @@
         <p class="lead">Aether Property Networks dispatches vetted field professionals to homes, rentals and commercial sites. Every quote is priced per square foot, and your payment stays in escrow until ten photos confirm the job.</p>
         <div class="row"><a class="btn primary" href="#${S.user ? 'console' : 'login'}" data-act="startQuote">${t('quote')}</a><a class="btn on-dark" href="#login" data-act="joinContractor">${t('join')}</a></div>
         <div class="meta atmo-chips row" style="margin-top:22px">${chips()}</div></div>
-        <div><video controls preload="metadata" playsinline poster="${img('com.jpg')}" src="assets/video/vision.mp4" aria-label="Our goals and vision, 33 second film"></video>
+        <div><div id="film-slot"></div>
         <div class="cap">Our goals and vision &middot; 33 seconds, captions on screen, no sound</div></div></div></section>
     <section class="band"><div class="wrap"><div class="eyebrow">${t('services')}</div><h2>${['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][APN.SECTORS.filter(x => !x.soon).length]} sectors live. One price structure.</h2>
       <p class="muted" style="max-width:70ch">Every sector has its own tier names and scope, and every sector uses the same three rates: ${APN.RATES.map(r => money(r)).join(', ')} per square foot.</p>
@@ -388,6 +388,7 @@
     $('#view').innerHTML = PUBLIC_PAGES.includes(r) ? APN.pages[r]() : { home: vHome, login: vLogin, console: vConsole, contractor: vContractor, vetting: vVetting, ops: vOps, w2: vW2 }[r]();
     document.documentElement.lang = S.lang;
     APN.atmo.particles.sync();
+    APN.film.mount($('#film-slot'), 'assets/video/vision.mp4', img('com.jpg'));
     if (r === 'console' && ui.cTab === 'props' && ui.prop && ui.prop.measured && cfg.GOOGLE_MAPS_KEY) gmap.mount();
     ui.fresh = null;
     APN.track.after(S, ME, role());
@@ -527,7 +528,7 @@
   document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (!el) return; const f = act[el.dataset.act]; if (!f) return; if (el.tagName === 'A' && el.getAttribute('href') === '#home' && el.dataset.act === 'reset') e.preventDefault(); f(el.dataset, el); });
   document.addEventListener('change', e => {
     const el = e.target, d = el.dataset;
-    if (d.bind) { S[d.bind] = el.value; save(); render(); }
+    if (d.bind) { S[d.bind] = el.value; save(); if (d.bind === 'lang') { try { localStorage.setItem('apn.langset', '1'); } catch (x) {} APN.i18n.set(S.lang); } render(); }
     else if (d.order) { ui.order[d.order] = el.value; render(); }
     else if (d.svc) { const a = ui.order.services, i = a.indexOf(d.svc); if (i < 0) a.push(d.svc); else a.splice(i, 1); render(); }
     else if (d.tier) { ui.order.tier = +d.tier; render(); }
@@ -575,6 +576,9 @@
   }, 20000);
 
   APN.atmo.listeners.push(() => document.querySelectorAll('.atmo-chips').forEach(el => { el.innerHTML = chips(); }));
+  try { if (!localStorage.getItem('apn.langset') && S.lang === 'en') { const dl = APN.i18n.detect(); if (dl !== 'en') { S.lang = dl; save(); } } } catch (e) {}
+  APN.i18n.set(S.lang);
+  APN.i18n.listeners.push(st => { if (st === 'unavailable') toast('Translation is temporarily unavailable, so some text is shown in English.'); });
   APN.atmo.init();
   render();
   window.APN_DEBUG = { ui, render, state: () => S };

@@ -159,3 +159,14 @@ body.xmas::after{top:14px;bottom:0;left:0;width:10px;opacity:.75;
   animation:xglow 3.1s ease-in-out infinite alternate}
 @keyframes xglow{from{opacity:.55}to{opacity:1}}
 @media(max-width:720px){body.xmas::after{display:none}body.xmas::before{height:10px;background-size:56px 10px}}
+
+/* Film player with on-screen captions */
+.film{position:relative;container-type:inline-size;aspect-ratio:16/9;background:#0b132b;border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
+.film video{display:block;width:100%;height:100%;object-fit:cover}
+.fcap{position:absolute;inset-inline-start:6.25%;inset-inline-end:6%;bottom:8%;color:#fff;pointer-events:none;text-shadow:0 1px 6px rgba(0,0,0,.65);opacity:0;transition:opacity .5s}
+.fcap.in{opacity:1}
+.fcap .ft{font:600 clamp(16px,4.4cqw,34px)/1.15 Manrope,Inter,system-ui,sans-serif;margin-bottom:.3em}
+.fcap .fs{font-size:clamp(12px,2.25cqw,19px);line-height:1.4;color:#dbe4f1;max-width:92%}
+.fcap.end{inset-inline:0;top:70%;bottom:auto;text-align:center}.fcap.end .fs{margin:0 auto;color:#aab8ce}
+.fpp{position:absolute;inset-inline-end:10px;top:10px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(11,19,43,.55);color:#fff;font-size:11px;cursor:pointer;opacity:.75;backdrop-filter:blur(4px)}
+.fpp:hover,.fpp:focus-visible{opacity:1}.film.paused .fpp{opacity:1}
