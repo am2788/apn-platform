@@ -43,6 +43,12 @@
   const dueAt = x => (x.startAt || x.claimedAt) + (D.releaseMin + (x.graceUsed ? D.graceMin : 0)) * MIN;
   const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const leftTxt = ms => { const m = Math.max(0, Math.round(ms / MIN)); return m < 120 ? m + ' minutes left' : Math.round(m / 60) + ' hours left'; };
+  /* standing assignments: a recurring job, or every checkout on a connected booking calendar, stays with its contractor */
+  const standing = x => (x.freq && x.freq !== 'One-time') || !!x.auto;
+  const used = list => (list || []).filter(ts => Date.now() - ts < D.changeDays * 864e5);
+  const dropsLeft = () => Math.max(0, D.changeLimit - used(S.contractor.drops).length);
+  const swapsLeft = () => Math.max(0, D.changeLimit - used(S.custChanges).length);
+  const myStanding = () => (S.standing || []).filter(a => a.contractor === ME && !a.ended);
   const exterior = x => D.weatherSectors.includes(x.sector);
   const ME = 'me';
   const ACTIVE_JOB = ['claimed', 'onsite'];
@@ -286,9 +292,10 @@
       <p class="small muted" style="margin:4px 0 10px">${esc(x.address)}. You can see your contractor only while this job is in progress. It disappears when the job is submitted.</p>
       ${cfg.GOOGLE_MAPS_KEY ? `<div id="track-${x.id}" data-track="${x.id}" data-who="customer" class="trackmap"></div>` : '<p class="small muted">Live map needs the Google Maps key.</p>'}</div>`).join('');
     const wxNotes = mine.filter(x => x.weatherNote).map(x => `<div class="note" style="margin-bottom:12px"><b>${esc(APN.sector(x.sector).short)} at ${esc(x.address)} moved 24 hours for weather</b><div class="small muted">${esc(x.weatherNote.reason)} Your payment stays in escrow.</div></div>`).join('');
-    return wxNotes + tracking + `<div class="card"><h3>Orders</h3><div class="scroll-x"><table><tr><th>Order</th><th>Service</th><th>Status</th><th>Escrow</th><th>Photos</th><th class="r">Total</th><th></th></tr>
+    const swapNote = `<p class="small muted" style="margin:0 0 12px">Contractor changes this period: ${D.changeLimit - swapsLeft()} of ${D.changeLimit} used. Each resets 90 days after you use it. Your contractor can also hand an assignment back, up to ${D.changeLimit} times per ${D.changeDays} days.</p>`;
+    return wxNotes + swapNote + tracking + `<div class="card"><h3>Orders</h3><div class="scroll-x"><table><tr><th>Order</th><th>Service</th><th>Status</th><th>Escrow</th><th>Photos</th><th class="r">Total</th><th></th></tr>
       ${mine.map(x => `<tr><td class="num">${x.id}<div class="small muted">${ago(x.created)}</div></td><td><b>${esc(APN.sector(x.sector).short)}</b> &middot; ${esc(tierName(x))}<div class="small muted">${esc(x.address)}</div></td><td>${pill(STATUS[x.status])}</td><td>${escrowPill(x)}</td><td class="num">${Object.keys(x.photos).length}/10</td><td class="r num">${money(x.total)}</td>
-        <td class="r">${['claimed', 'onsite', 'review'].includes(x.status) ? `<button class="btn sm danger" data-act="dispute" data-id="${x.id}">Dispute</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">No orders yet.</td></tr>`}</table></div></div>
+        <td class="r">${x.status === 'claimed' && swapsLeft() ? `<button class="btn sm ${ui.confirm === 'chg:' + x.id ? 'danger' : ''}" data-act="change" data-id="${x.id}">${ui.confirm === 'chg:' + x.id ? 'Confirm: new contractor' : 'Change contractor'}</button> ` : ''}${['claimed', 'onsite', 'review'].includes(x.status) ? `<button class="btn sm danger" data-act="dispute" data-id="${x.id}">Dispute</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">No orders yet.</td></tr>`}</table></div></div>
     <div class="card" style="margin-top:16px"><h3>Receipts</h3>${S.receipts.filter(r => r.mine).map(r => `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><div class="grow"><b class="num">${r.id}</b> &middot; ${esc(r.line)}<div class="small muted num">${r.iso} &middot; audit hash ${r.hash}</div></div><b class="num">${money(r.total)}</b></div>`).join('') || `<p class="muted small">Receipts appear here when escrow is released.</p>`}</div>`;
   }
 
@@ -319,9 +326,13 @@
       <div class="card"><div class="row between"><h3>Newest tickets</h3><span class="live"><i></i>Live</span></div><div class="grid">${S.tickets.filter(x => x.status === 'open').slice(-3).reverse().map(x => ticketCard(x, 'board')).join('') || '<p class="muted">No open tickets right now.</p>'}</div></div>`;
   }
   const kQueue = () => `<div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Open dispatch tickets</h3><span class="live"><i></i>Live</span></div><div class="grid">${S.tickets.filter(x => x.status === 'open').slice().reverse().map(x => ticketCard(x, 'board')).join('') || '<p class="muted">No open tickets right now.</p>'}</div>`;
+  function standingCard() {
+    const a = myStanding(); if (!a.length) return '';
+    return `<div class="card" style="margin-bottom:14px"><h3>Standing assignments</h3><p class="small muted">Recurring work stays yours until you or the customer ask for a change. Each side can change up to ${D.changeLimit} times per ${D.changeDays} days. You have ${dropsLeft()} left.</p>${a.map(z => `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span><b>${esc(APN.sector(z.sector).short)}</b> &middot; ${esc(z.freq)}<div class="small muted">${esc(z.address)}</div></span></div>`).join('')}</div>`;
+  }
   function kMine() {
     const job = S.tickets.find(x => x.id === ui.job && x.claimedBy === ME);
-    if (!job) return `<div class="grid">${mineK().slice().reverse().map(x => ticketCard(x, 'mine')).join('') || '<p class="muted">You have not claimed a job yet.</p>'}</div>`;
+    if (!job) return standingCard() + `<div class="grid">${mineK().slice().reverse().map(x => ticketCard(x, 'mine')).join('') || '<p class="muted">You have not claimed a job yet.</p>'}</div>`;
     const n = Object.keys(job.photos).length, editable = ['claimed', 'onsite'].includes(job.status);
     const slots = APN.PHOTO_POINTS.flatMap((p, i) => [[i * 2, p, 'Before'], [i * 2 + 1, p, 'After']]);
     return `<button class="btn sm" data-act="closeJob">&lsaquo; All my jobs</button><div class="card" style="margin-top:12px"><div class="row between"><h3>${esc(APN.sector(job.sector).name)} &middot; ${esc(tierName(job))}</h3>${pill(STATUS[job.status])}</div>
@@ -337,22 +348,32 @@
     const due = dueAt(job), bumps = job.weatherBumps || 0;
     const canWx = exterior(job) && bumps < D.weatherMaxBumps;
     return `<div class="note" style="margin:0 0 14px"><div class="row between"><div class="grow"><b>Be on site by <span id="due-${job.id}" data-due="${due}">${clock(due)}</span></b>
-      <div class="small muted"><span id="left-${job.id}">${leftTxt(due - Date.now())}</span>. A job not started within ${D.releaseMin} minutes of its start time goes back to the board. Short-term rental hosts are counting on you.${job.graceUsed ? ' Your one extra ' + D.graceMin + ' minutes is already used.' : ''}</div></div>
+      <div class="small muted"><span id="left-${job.id}">${leftTxt(due - Date.now())}</span>. ${standing(job) ? `Running behind on another job is understandable. If you have not started within ${D.releaseMin} minutes of the start time, another partner covers this visit and the standing assignment stays yours.` : `A job not started within ${D.releaseMin} minutes of its start time goes back to the board.`} Short-term rental hosts work to tight windows, so please keep this rare.${job.graceUsed ? ' Your one extra ' + D.graceMin + ' minutes is already used.' : ''}</div></div>
       <span class="row">${job.graceUsed ? '' : `<button class="btn sm" data-act="late" data-id="${job.id}">Running late (+${D.graceMin} min, once)</button>`}
+ ${dropsLeft() ? `<button class="btn sm ${ui.confirm === 'drop:' + job.id ? 'danger' : ''}" data-act="drop" data-id="${job.id}">${ui.confirm === 'drop:' + job.id ? 'Confirm: hand it back' : 'Hand this assignment back'}</button>` : ''}
       ${canWx ? `<button class="btn sm" data-act="weather" data-id="${job.id}" ${ui.wxBusy ? 'disabled' : ''}>${ui.wxBusy ? 'Checking weather…' : 'Weather Reschedule (+24 Hours)'}</button>` : ''}</span></div>
       ${canWx ? `<p class="small muted" style="margin:8px 0 0">Weather reschedule is approved only when the National Weather Service forecast or an active alert for this address shows rain, snow, high wind or other severe weather during the job. No rating penalty when approved.</p>` : ''}
+      <p class="small muted" style="margin:8px 0 0">Handing an assignment back returns it to the pool and uses one of your ${D.changeLimit} changes per ${D.changeDays} days. You have ${dropsLeft()} left.${standing(job) ? ' It ends your standing assignment with this customer.' : ''}</p>
       ${job.weatherNote ? `<p class="small" style="margin:8px 0 0">Last reschedule: ${esc(job.weatherNote.reason)}</p>` : ''}</div>`;
   }
   /* returns jobs that were not started in time to the board */
   function sweep() {
-    let changed = false;
+    let msg = '';
     S.tickets.forEach(x => {
       if (x.status !== 'claimed' || x.claimedBy !== ME || !x.claimedAt || Date.now() <= dueAt(x)) return;
-      Object.assign(x, { status: 'open', escrow: 'held', claimedBy: null, claimedAt: null, startAt: null, graceUsed: false, enroute: false });
-      APN.track.stop(x); (S.contractor.late = S.contractor.late || []).push({ ts: Date.now(), type: 'release', id: x.id });
-      if (ui.job === x.id) ui.job = null; changed = true;
+      const keep = standing(x) && x.series;
+      Object.assign(x, { status: 'open', escrow: 'held', claimedBy: null, claimedAt: null, startAt: null, graceUsed: false, enroute: false, backfill: !!keep });
+      APN.track.stop(x); (S.contractor.late = S.contractor.late || []).push({ ts: Date.now(), type: keep ? 'backfill' : 'release', id: x.id });
+      if (ui.job === x.id) ui.job = null;
+      msg = keep ? 'A visit was not started in time, so another partner is covering it. Your standing assignment stays, and this counts on your reliability record.' : 'A job was not started in time and went back to the board. It counts on your reliability record.';
     });
-    if (changed) { save(); toast('A job was not started in time and went back to the board. It counts on your reliability record.'); render(); }
+    if (msg) { save(); toast(msg); render(); }
+  }
+  /* either side can hand an assignment back: 3 changes each per 90 days */
+  function handBack(x, by) {
+    const a = (S.standing || []).find(z => z.id === x.series); if (a) a.ended = { by, ts: Date.now() };
+    Object.assign(x, { status: 'open', escrow: 'held', claimedBy: null, claimedAt: null, startAt: null, graceUsed: false, enroute: false, series: null, backfill: false, returned: by });
+    APN.track.stop(x);
   }
   function navBlock(job) {
     const url = APN.directionsUrl(job.address);
@@ -405,7 +426,7 @@
       <div class="grid g2">
       <div class="card"><h3>Escrow queue</h3>${q.map(x => `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row between"><b>${esc(APN.sector(x.sector).short)} &middot; ${x.id}</b>${escrowPill(x)}</div><div class="small muted">${esc(x.address)} &middot; ${Object.keys(x.photos).length}/10 photos &middot; ${money(x.total)}</div>
         <div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="release" data-id="${x.id}">Release payment</button>${x.status === 'review' ? `<button class="btn sm" data-act="dispute" data-id="${x.id}">Hold as disputed</button>` : `<button class="btn sm danger" data-act="refund" data-id="${x.id}">Refund customer</button>`}</div></div>`).join('') || '<p class="muted small">Nothing waiting.</p>'}</div>
-      <div class="card"><h3>Contractor vetting: ${esc(c.name)}</h3><p class="small muted" style="margin:0 0 8px">Reliability, last ${D.strikeDays} days: ${lateEvents().filter(e => e.type === 'grace').length} grace uses, ${lateEvents().filter(e => e.type === 'release').length} missed starts, ${(c.wx || []).filter(e => Date.now() - e.ts < D.strikeDays * 864e5).length} declined weather requests.${paused() ? ' <b>Claiming is paused for review.</b>' : ''}</p>${APN.VETTING.map(([k, n]) => { const st = c.vetting[k]; return `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span>${n}</span><span class="row">${pill(VST[st][0], VST[st][1])}${st === 'submitted' ? `<button class="btn sm primary" data-act="vet" data-k="${k}" data-v="verified">Verify</button><button class="btn sm danger" data-act="vet" data-k="${k}" data-v="rejected">Reject</button>` : ''}</span></div>`; }).join('')}</div>
+      <div class="card"><h3>Contractor vetting: ${esc(c.name)}</h3><p class="small muted" style="margin:0 0 8px">Reliability, last ${D.strikeDays} days: ${lateEvents().filter(e => e.type === 'grace').length} grace uses, ${lateEvents().filter(e => e.type === 'release').length} missed starts, ${lateEvents().filter(e => e.type === 'backfill').length} covered visits, ${(c.wx || []).filter(e => Date.now() - e.ts < D.strikeDays * 864e5).length} declined weather requests, ${used(c.drops).length} assignments handed back.${paused() ? ' <b>Claiming is paused for review.</b>' : ''}</p>${APN.VETTING.map(([k, n]) => { const st = c.vetting[k]; return `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span>${n}</span><span class="row">${pill(VST[st][0], VST[st][1])}${st === 'submitted' ? `<button class="btn sm primary" data-act="vet" data-k="${k}" data-v="verified">Verify</button><button class="btn sm danger" data-act="vet" data-k="${k}" data-v="rejected">Reject</button>` : ''}</span></div>`; }).join('')}</div>
       <div class="card"><h3>Measurements to verify</h3>${S.props.filter(x => !isV(x, 'building') || !isV(x, 'land')).map(x => `<form data-form="verify" data-id="${x.id}" style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(x.label)}</b><div class="small muted">${esc(x.address)} &middot; ${x.source === 'satellite' ? 'customer satellite trace' : 'estimate'}</div>
         <div class="row" style="margin-top:8px"><label class="grow">Building sq ft${isV(x, 'building') ? ' (automatic)' : ''}<input name="building" type="number" min="1" value="${x.building}" ${isV(x, 'building') ? 'readonly' : ''}></label><label class="grow">Land sq ft<input name="land" type="number" min="0" value="${x.land}"></label><button class="btn sm primary" style="align-self:flex-end">Verify</button></div></form>`).join('') || '<p class="muted small">Nothing waiting.</p>'}</div>
       <div class="card"><h3>Front-page banner</h3>${S.promos.map(p => `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line)"><span class="grow">${pill(p.tag)} ${esc(p.text)}</span><button class="btn sm" data-act="rmPromo" data-id="${p.id}" aria-label="Remove">&times;</button></div>`).join('')}
@@ -550,7 +571,9 @@
         S.tickets.push({ id: APN.uid('DT'), sector: c.sector, tier: c.tier, services: c.services, freq: c.freq, address: p.address, propId: p.id, area: q.area, service: q.service, total: q.total, immediate: c.immediate, afterHours: c.afterHours, window: c.immediate ? 'Immediate' : c.afterHours ? 'After hours' : 'Next available', status: 'open', escrow: 'held', photos: {}, created: Date.now(), mine: true }); }
       S.cart = []; save(); ui.cTab = 'orders'; toast('Order placed. Funds are held in escrow.'); render();
     },
-    claim(d) { const x = ticket(d.id); if (!x || x.status !== 'open' || !canClaim(x)) return; Object.assign(x, { status: 'claimed', escrow: 'transit', claimedBy: ME, claimedAt: Date.now(), startAt: startFor(x), graceUsed: false }); save(); ui.kTab = 'mine'; ui.job = x.id; toast('Ticket claimed'); go('contractor'); },
+    claim(d) { const x = ticket(d.id); if (!x || x.status !== 'open' || !canClaim(x)) return; Object.assign(x, { status: 'claimed', escrow: 'transit', claimedBy: ME, claimedAt: Date.now(), startAt: startFor(x), graceUsed: false });
+      if (standing(x) && !x.series) { const a = { id: APN.uid('SA'), sector: x.sector, address: x.address, freq: x.auto ? 'Every checkout' : x.freq, contractor: ME, since: Date.now() }; (S.standing = S.standing || []).push(a); x.series = a.id; }
+      save(); ui.kTab = 'mine'; ui.job = x.id; toast('Ticket claimed'); go('contractor'); },
     openJob(d) { ui.job = d.id; render(); }, closeJob() { ui.job = null; render(); },
     enroute(d) { const x = ticket(d.id); if (!x || !ACTIVE_JOB.includes(x.status)) return; Object.assign(x, { enroute: true, enrouteAt: Date.now(), tkey: x.tkey || APN.track.tkey() }); save(); window.open(APN.directionsUrl(x.address), '_blank', 'noopener'); render(); },
     stopShare(d) { const x = ticket(d.id); if (!x) return; x.enroute = false; save(); APN.track.stop(x); toast('Location sharing stopped'); render(); },
@@ -559,6 +582,20 @@
       const x = ticket(d.id); if (!x || x.status !== 'claimed' || x.graceUsed || Date.now() > dueAt(x)) return;
       x.graceUsed = true; (S.contractor.late = S.contractor.late || []).push({ ts: Date.now(), type: 'grace', id: x.id }); save();
       toast('Granted ' + D.graceMin + ' more minutes. This is logged on your reliability record.'); render();
+    },
+    drop(d) {
+      const x = ticket(d.id); if (!x || x.status !== 'claimed' || x.claimedBy !== ME) return;
+      if (!dropsLeft()) return toast('You have used all ' + D.changeLimit + ' changes for this period.');
+      if (ui.confirm !== 'drop:' + x.id) { ui.confirm = 'drop:' + x.id; return render(); }
+      ui.confirm = null; (S.contractor.drops = S.contractor.drops || []).push(Date.now()); handBack(x, 'contractor'); ui.job = null; save();
+      toast('Handed back. It is in the pool for another partner. You have ' + dropsLeft() + ' changes left.'); render();
+    },
+    change(d) {
+      const x = ticket(d.id); if (!x || x.status !== 'claimed') return;
+      if (!swapsLeft()) return toast('You have used all ' + D.changeLimit + ' contractor changes for this period.');
+      if (ui.confirm !== 'chg:' + x.id) { ui.confirm = 'chg:' + x.id; return render(); }
+      ui.confirm = null; (S.custChanges = S.custChanges || []).push(Date.now()); handBack(x, 'customer'); save();
+      toast('We are finding you a new contractor. You have ' + swapsLeft() + ' changes left.'); render();
     },
     async weather(d) {
       const x = ticket(d.id); if (!x || x.status !== 'claimed' || !exterior(x) || (x.weatherBumps || 0) >= D.weatherMaxBumps || ui.wxBusy) return;

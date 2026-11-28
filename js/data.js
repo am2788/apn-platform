@@ -118,7 +118,7 @@
       tiers: [['Service Call', 'Diagnosis and minor repair.'], ['Repair', 'Parts replacement and fixes.'], ['Install', 'New equipment and systems.']], services: [] }
   );
   /* Dispatch rules: a claimed job must be started within releaseMin of its start time, with one short grace per job. */
-  APN.DISPATCH = { releaseMin: 90, graceMin: 15, strikeLimit: 3, strikeDays: 30, weatherMaxBumps: 2, weatherSectors: ['land', 'wash', 'gutter'] };
+  APN.DISPATCH = { releaseMin: 90, graceMin: 15, strikeLimit: 3, strikeDays: 30, weatherMaxBumps: 2, changeLimit: 3, changeDays: 90, weatherSectors: ['land', 'wash', 'gutter'] };
   APN.sector = id => APN.SECTORS.find(s => s.id === id);
 
   /* Ten-photo verification: five points, before and after. */
