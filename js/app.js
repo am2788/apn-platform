@@ -14,7 +14,7 @@
 
   const ui = {
     cTab: 'overview', kTab: 'overview', promo: 0, promoOff: false, job: null, loginTab: 'in', loginRole: 'customer',
-    order: { propId: null, sector: 'str', tier: 0, services: [], freq: 'One-time', immediate: false, afterHours: false },
+    order: { propId: null, sector: 'str', tier: 0, services: [], freq: 'One-time', pref: 'same', immediate: false, afterHours: false },
     prop: null, cal: null, bulk: null, bulkType: 'STR', photoURL: {}, fresh: null
   };
   const PUBLIC_PAGES = ['faq', 'contact', 'privacy', 'terms'];
@@ -44,7 +44,9 @@
   const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const leftTxt = ms => { const m = Math.max(0, Math.round(ms / MIN)); return m < 120 ? m + ' minutes left' : Math.round(m / 60) + ' hours left'; };
   /* standing assignments: a recurring job, or every checkout on a connected booking calendar, stays with its contractor */
-  const standing = x => (x.freq && x.freq !== 'One-time') || !!x.auto;
+  const standing = x => ((x.freq && x.freq !== 'One-time') || !!x.auto) && x.pref !== 'any';
+  const recurring = x => (x.freq && x.freq !== 'One-time') || !!x.auto;
+  const recurLabel = x => (x.auto ? 'Every checkout' : x.freq) + ' \u00B7 ' + (x.pref === 'any' ? 'flexible contractor' : 'same contractor');
   const used = list => (list || []).filter(ts => Date.now() - ts < D.changeDays * 864e5);
   const dropsLeft = () => Math.max(0, D.changeLimit - used(S.contractor.drops).length);
   const swapsLeft = () => Math.max(0, D.changeLimit - used(S.custChanges).length);
@@ -196,6 +198,7 @@
       <p class="small muted">Paste your booking calendar link (the iCal / .ics link from Airbnb, Vrbo or your property manager). When a stay ends, we dispatch a cleaner. The link only shows booked dates, never guest details.</p>
       <div class="field"><label for="c-url">Calendar link</label><input id="c-url" type="text" data-cal="url" value="${esc(c.url || '')}" placeholder="https://www.airbnb.com/calendar/ical/....ics" autocomplete="off"></div>
       <div class="grid g2" style="gap:10px"><div class="field"><label for="c-tier">Clean after every stay</label><select id="c-tier" data-cal="tier">${sec.tiers.map((t, i) => `<option value="${i}" ${+c.tier === i ? 'selected' : ''}>${esc(t[0])} (${money(APN.RATES[i])}/sq ft)</option>`).join('')}</select></div>
+        <div class="field"><label for="c-pref">Who cleans</label><select id="c-pref" data-cal="pref" title="Same cleaner keeps your property after every stay, or each clean goes to whoever is available."><option value="same" ${c.pref !== 'any' ? 'selected' : ''}>Same cleaner every stay</option><option value="any" ${c.pref === 'any' ? 'selected' : ''}>Whoever is available</option></select></div>
         <div class="field"><label for="c-mode">When a stay ends</label><select id="c-mode" data-cal="confirm"><option value="0" ${!c.confirm ? 'selected' : ''}>Order the clean automatically</option><option value="1" ${c.confirm ? 'selected' : ''}>Ask me to approve each one</option></select></div></div>
       <div class="grid g2" style="gap:8px">${sec.services.map(([n]) => `<label class="opt ${(c.services || []).includes(n) ? 'on' : ''}"><input type="checkbox" data-cal-svc="${esc(n)}" ${(c.services || []).includes(n) ? 'checked' : ''}><span><b>${esc(n)}</b></span></label>`).join('')}</div>
       <label class="opt ${c.on ? 'on' : ''}" style="margin-top:10px"><input type="checkbox" data-cal="on" ${c.on ? 'checked' : ''}><span><b>Auto-clean is on for this property</b><small>Each check-out creates a paid order held in escrow. Turn it off any time.</small></span></label>
@@ -206,7 +209,7 @@
   function calOrder(p, e) {
     const c = p.cal, item = { propId: p.id, sector: 'str', tier: +c.tier || 0, services: (c.services && c.services.length ? c.services : STR().services.slice(0, 2).map(x => x[0])), freq: 'One-time', immediate: false, afterHours: false };
     const q = APN.quote(item, S); if (!q) return false;
-    S.tickets.push({ id: APN.uid('DT'), sector: 'str', tier: item.tier, services: item.services, freq: 'One-time', address: p.address, propId: p.id, area: q.area, service: q.service, total: q.total, immediate: false, afterHours: false, window: `Check-out ${e.checkOut}${e.sameDay ? ' (same-day turnover)' : ''}`, sameDay: e.sameDay, auto: true, status: 'open', escrow: 'held', photos: {}, created: Date.now(), mine: true });
+    S.tickets.push({ id: APN.uid('DT'), sector: 'str', tier: item.tier, services: item.services, freq: 'One-time', pref: c.pref === 'any' ? 'any' : 'same', address: p.address, propId: p.id, area: q.area, service: q.service, total: q.total, immediate: false, afterHours: false, window: `Check-out ${e.checkOut}${e.sameDay ? ' (same-day turnover)' : ''}`, sameDay: e.sameDay, auto: true, status: 'open', escrow: 'held', photos: {}, created: Date.now(), mine: true });
     return true;
   }
   async function calSync(p, manual) {
@@ -268,6 +271,9 @@
       <div class="card"><h3>2. Services in ${esc(sec.name)}</h3><div class="grid g2" style="gap:8px">${sec.services.map(([n, d]) => `<label class="opt ${o.services.includes(n) ? 'on' : ''}"><input type="checkbox" data-svc="${esc(n)}" ${o.services.includes(n) ? 'checked' : ''}><span><b>${esc(n)}</b><small>${esc(d)}</small></span></label>`).join('')}</div></div>
       <div class="card"><h3>3. Tier</h3><div class="grid g3" style="gap:8px">${sec.tiers.map(([n, d], i) => `<label class="opt ${o.tier === i ? 'on' : ''}"><input type="radio" name="tier" data-tier="${i}" ${o.tier === i ? 'checked' : ''}><span><b>${esc(n)}</b><small>${money(APN.RATES[i])} per sq ft<br>${esc(d)}</small></span></label>`).join('')}</div></div>
       <div class="card"><h3>4. Schedule</h3><div class="seg" style="margin-bottom:12px">${APN.FREQ.map(f => `<button data-act="oFreq" data-k="${f}" class="${o.freq === f ? 'on' : ''}">${f}</button>`).join('')}</div>
+        ${o.freq === 'One-time' ? `<p class="small muted" style="margin:0 0 12px">One-time jobs go to the first vetted contractor who claims them. Choose a repeat schedule to keep the same contractor.</p>` : `<div class="grid g2" style="gap:8px;margin-bottom:12px">
+          <label class="opt ${o.pref !== 'any' ? 'on' : ''}" title="The contractor who accepts your first visit keeps every visit on this schedule."><input type="radio" name="pref" data-order="pref" value="same" ${o.pref !== 'any' ? 'checked' : ''}><span><b>Same contractor every visit</b><small>Whoever accepts the first visit keeps the schedule. You can change contractor up to ${D.changeLimit} times every ${D.changeDays} days.</small></span></label>
+          <label class="opt ${o.pref === 'any' ? 'on' : ''}" title="Each visit is offered to the whole vetted pool, so someone is always available."><input type="radio" name="pref" data-order="pref" value="any" ${o.pref === 'any' ? 'checked' : ''}><span><b>Whoever is available</b><small>Each visit goes to the vetted pool. Best when you care more about coverage than familiarity.</small></span></label></div>`}
         <label class="opt ${o.afterHours ? 'on' : ''}" style="margin-bottom:8px"><input type="checkbox" data-flag="afterHours" ${o.afterHours ? 'checked' : ''}><span><b>After-hours dispatch (+${money(APN.FEES.afterHours)})</b><small>Evenings, nights and weekends. The full fee goes to the contractor.</small></span></label>
     </div>
     <div class="grid" style="position:sticky;top:80px">
@@ -278,10 +284,10 @@
         ${q.bundle ? `<tr><td>Bundle discount</td><td class="r num">&minus;${money(q.bundle)}</td></tr>` : ''}${q.port ? `<tr><td>Portfolio discount (${Math.round(q.portPct * 100)}%)</td><td class="r num">&minus;${money(q.port)}</td></tr>` : ''}
         <tr><td>Service</td><td class="r num">${money(q.service)}</td></tr>${q.fees ? `<tr><td>Dispatch fees</td><td class="r num">${money(q.fees)}</td></tr>` : ''}
         <tr class="t"><td>Total per visit</td><td class="r num">${money(q.total)}</td></tr></table>
-        <p class="small muted">${esc(prop.label)} &middot; ${o.services.length} service${o.services.length === 1 ? '' : 's'} &middot; ${o.freq}. Tax is added at payment by jurisdiction.</p>
+        <p class="small muted">${esc(prop.label)} &middot; ${o.services.length} service${o.services.length === 1 ? '' : 's'} &middot; ${o.freq}${o.freq !== 'One-time' ? ' (' + (o.pref === 'any' ? 'flexible contractor' : 'same contractor') + ')' : ''}. Tax is added at payment by jurisdiction.</p>
         ${isV(prop, q.basis) ? '' : `<p class="note">The ${q.basis === 'land' ? 'land' : 'building'} measurement for this property is awaiting verification. You can see the estimate, and ordering opens once our team confirms it.</p>`}
         <button class="btn primary" style="width:100%" data-act="addCart" ${o.services.length && isV(prop, q.basis) ? '' : 'disabled'}>${!isV(prop, q.basis) ? 'Awaiting measurement verification' : o.services.length ? 'Add to cart' : 'Select at least one service'}</button></div>
-      <div class="card"><h3>Cart</h3>${cart.length ? cart.map(x => `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><div class="grow"><b>${esc(APN.sector(x.c.sector).short)}</b> &middot; ${esc(APN.sector(x.c.sector).tiers[x.c.tier][0])}<div class="small muted">${esc(x.p.label)} &middot; ${x.c.freq}</div></div><b class="num">${money(x.q.total)}</b><button class="btn sm" data-act="rmCart" data-i="${x.i}" aria-label="Remove">&times;</button></div>`).join('') + `<table class="sum"><tr class="t"><td>Due now, held in escrow</td><td class="r num">${money(total)}</td></tr></table>
+      <div class="card"><h3>Cart</h3>${cart.length ? cart.map(x => `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><div class="grow"><b>${esc(APN.sector(x.c.sector).short)}</b> &middot; ${esc(APN.sector(x.c.sector).tiers[x.c.tier][0])}<div class="small muted">${esc(x.p.label)} &middot; ${x.c.freq}${x.c.freq !== 'One-time' ? ' (' + (x.c.pref === 'any' ? 'flexible contractor' : 'same contractor') + ')' : ''}</div></div><b class="num">${money(x.q.total)}</b><button class="btn sm" data-act="rmCart" data-i="${x.i}" aria-label="Remove">&times;</button></div>`).join('') + `<table class="sum"><tr class="t"><td>Due now, held in escrow</td><td class="r num">${money(total)}</td></tr></table>
         <p class="small muted">${cfg.STRIPE_PUBLISHABLE_KEY ? 'Card details are collected securely by Stripe.' : 'Test mode: the Stripe key is not set, so no card is charged.'}</p>
         <button class="btn primary" style="width:100%" data-act="checkout">Place order and hold funds</button>` : `<p class="muted small">Your cart is empty.</p>`}</div>
     </div></div>`;
@@ -305,7 +311,7 @@
     let action = '';
     if (mode === 'board') action = x.status !== 'open' ? pill(STATUS[x.status]) : canClaim(x) && role() === 'contractor' ? `<button class="btn primary sm" data-act="claim" data-id="${x.id}">Claim</button>` : `<button class="btn sm" disabled title="${esc(claimBlock(x))}">Claim</button>${cleared() && tradeMissing(x.sector).length ? `<div class="small muted" style="margin-top:4px">${esc(claimBlock(x))}</div>` : ''}`;
     if (mode === 'mine') action = `<button class="btn sm primary" data-act="openJob" data-id="${x.id}">Open</button>`;
-    return `<div class="ticket ${ui.fresh === x.id ? 'new' : ''}"><div><div class="row"><b>${esc(s.short)}</b>${pill(tierName(x), 'info')}${x.immediate ? pill('Immediate', 'bad') : ''}${x.sameDay ? pill('Same-day turnover', 'warn') : ''}${x.afterHours ? pill('After-hours', 'warn') : ''}</div>
+    return `<div class="ticket ${ui.fresh === x.id ? 'new' : ''}"><div><div class="row"><b>${esc(s.short)}</b>${pill(tierName(x), 'info')}${recurring(x) ? pill(recurLabel(x), 'ok') : ''}${x.immediate ? pill('Immediate', 'bad') : ''}${x.sameDay ? pill('Same-day turnover', 'warn') : ''}${x.afterHours ? pill('After-hours', 'warn') : ''}</div>
       <div>${esc(x.address)}</div><div class="small muted">${sqft(x.area)} &middot; ${esc(x.window || 'Flexible')} &middot; posted ${ago(x.created)}</div>
       <div class="small muted">${x.services.map(esc).join(', ')}</div></div>
       <div style="text-align:right"><div class="small muted">Your payout</div><b class="num" style="font-size:18px">${money(pay.total)}</b><div class="small muted num">${pay.pct}% + ${money(pay.extra)}</div><div style="margin-top:8px">${action}</div></div></div>`;
@@ -325,7 +331,8 @@
       <div class="card kpi"><b>${APN.split(c.reviews)}%</b><span>Current split</span></div><div class="card kpi"><b>${money(earned)}</b><span>Released to you</span></div></div>
       <div class="card"><div class="row between"><h3>Newest tickets</h3><span class="live"><i></i>Live</span></div><div class="grid">${S.tickets.filter(x => x.status === 'open').slice(-3).reverse().map(x => ticketCard(x, 'board')).join('') || '<p class="muted">No open tickets right now.</p>'}</div></div>`;
   }
-  const kQueue = () => `<div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Open dispatch tickets</h3><span class="live"><i></i>Live</span></div><div class="grid">${S.tickets.filter(x => x.status === 'open').slice().reverse().map(x => ticketCard(x, 'board')).join('') || '<p class="muted">No open tickets right now.</p>'}</div>`;
+  const kQueue = () => `<div class="row between" style="margin-bottom:10px"><h3 style="margin:0">Open dispatch tickets</h3><span class="live"><i></i>Live</span></div>
+    <div class="seg" style="margin-bottom:12px">${[['all', 'All work'], ['rec', 'Recurring (keep the customer)'], ['one', 'Single visits']].map(([k, l]) => `<button data-act="qf" data-k="${k}" class="${(ui.qf || 'all') === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="grid">${S.tickets.filter(x => x.status === 'open' && ((ui.qf || 'all') === 'all' || ((ui.qf === 'rec') === standing(x)))).slice().reverse().map(x => ticketCard(x, 'board')).join('') || '<p class="muted">No open tickets right now.</p>'}</div>`;
   function standingCard() {
     const a = myStanding(); if (!a.length) return '';
     return `<div class="card" style="margin-bottom:14px"><h3>Standing assignments</h3><p class="small muted">Recurring work stays yours until you or the customer ask for a change. Each side can change up to ${D.changeLimit} times per ${D.changeDays} days. You have ${dropsLeft()} left.</p>${a.map(z => `<div class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span><b>${esc(APN.sector(z.sector).short)}</b> &middot; ${esc(z.freq)}<div class="small muted">${esc(z.address)}</div></span></div>`).join('')}</div>`;
@@ -568,7 +575,7 @@
     rmCart(d) { S.cart.splice(+d.i, 1); save(); render(); },
     checkout() {
       for (const c of S.cart) { const q = APN.quote(c, S), p = S.props.find(x => x.id === c.propId); if (!q) continue;
-        S.tickets.push({ id: APN.uid('DT'), sector: c.sector, tier: c.tier, services: c.services, freq: c.freq, address: p.address, propId: p.id, area: q.area, service: q.service, total: q.total, immediate: c.immediate, afterHours: c.afterHours, window: c.immediate ? 'Immediate' : c.afterHours ? 'After hours' : 'Next available', status: 'open', escrow: 'held', photos: {}, created: Date.now(), mine: true }); }
+        S.tickets.push({ id: APN.uid('DT'), sector: c.sector, tier: c.tier, services: c.services, freq: c.freq, pref: c.freq === 'One-time' ? 'any' : (c.pref === 'any' ? 'any' : 'same'), address: p.address, propId: p.id, area: q.area, service: q.service, total: q.total, immediate: c.immediate, afterHours: c.afterHours, window: c.immediate ? 'Immediate' : c.afterHours ? 'After hours' : 'Next available', status: 'open', escrow: 'held', photos: {}, created: Date.now(), mine: true }); }
       S.cart = []; save(); ui.cTab = 'orders'; toast('Order placed. Funds are held in escrow.'); render();
     },
     claim(d) { const x = ticket(d.id); if (!x || x.status !== 'open' || !canClaim(x)) return; Object.assign(x, { status: 'claimed', escrow: 'transit', claimedBy: ME, claimedAt: Date.now(), startAt: startFor(x), graceUsed: false });
@@ -583,6 +590,7 @@
       x.graceUsed = true; (S.contractor.late = S.contractor.late || []).push({ ts: Date.now(), type: 'grace', id: x.id }); save();
       toast('Granted ' + D.graceMin + ' more minutes. This is logged on your reliability record.'); render();
     },
+    qf(d) { ui.qf = d.k; render(); },
     drop(d) {
       const x = ticket(d.id); if (!x || x.status !== 'claimed' || x.claimedBy !== ME) return;
       if (!dropsLeft()) return toast('You have used all ' + D.changeLimit + ' changes for this period.');
@@ -633,7 +641,7 @@
   document.addEventListener('input', e => { const el = e.target, p = calProp(); if (p && el.dataset.cal === 'url') p.cal.url = el.value.trim(); });
   document.addEventListener('change', e => {
     const el = e.target, p = calProp(); if (!p) return;
-    if (el.dataset.cal === 'tier') p.cal.tier = +el.value; else if (el.dataset.cal === 'confirm') p.cal.confirm = el.value === '1'; else if (el.dataset.cal === 'on') p.cal.on = el.checked;
+    if (el.dataset.cal === 'tier') p.cal.tier = +el.value; else if (el.dataset.cal === 'pref') p.cal.pref = el.value === 'any' ? 'any' : 'same'; else if (el.dataset.cal === 'confirm') p.cal.confirm = el.value === '1'; else if (el.dataset.cal === 'on') p.cal.on = el.checked;
     else if (el.dataset.calSvc) { const set = new Set(p.cal.services || []); el.checked ? set.add(el.dataset.calSvc) : set.delete(el.dataset.calSvc); p.cal.services = [...set]; } else return;
     save(); render();
   });

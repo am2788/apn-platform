@@ -27,7 +27,7 @@
     checkout: 'Funds are held in escrow. They are not paid to the contractor until the job is verified.',
     claim: 'Take this job. Only fully vetted contractors can claim.', openJob: 'Open this job to see photos, directions and status.',
     onsite: 'Tell the customer you have arrived.', late: 'Once per job you can take 15 more minutes to arrive. It is logged on your reliability record.',
-    drop: 'Give this assignment back to the pool. Each contractor can do this 3 times per 90 days.', change: 'Ask for a different contractor. Each customer can do this 3 times per 90 days.',
+    qf: 'Recurring work keeps you with the same customer on a schedule. One-time jobs are a single visit.', drop: 'Give this assignment back to the pool. Each contractor can do this 3 times per 90 days.', change: 'Ask for a different contractor. Each customer can do this 3 times per 90 days.',
     weather: 'Moves the job 24 hours when the National Weather Service shows real weather for this address and time. Clear-day requests are declined.', submitJob: 'Send your ten photos for review. Location sharing stops when you submit.',
     enroute: 'Opens Google Maps directions and shares your live position with the customer until you submit the job.',
     stopShare: 'Stop sharing your location with the customer.', dispute: 'Flag a problem. Payment stays on hold while we review.',
